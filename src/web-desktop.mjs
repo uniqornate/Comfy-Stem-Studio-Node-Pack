@@ -239,7 +239,7 @@ export function createWebDesktop(env = {}) {
   async function listProjects() {
     let items; try { items = await json(`/userdata?dir=${encodeURIComponent('stemstudio/projects')}&full_info=true`, undefined, 'ComfyUI user data'); } catch { return []; }
     const entries = (Array.isArray(items) ? items : []).map(item => typeof item === 'string' ? { path: item, modified: 0 } : item).filter(item => /^[a-zA-Z0-9_-]{1,160}\.json$/.test(String(item.path).split('/').pop()));
-    const docs = await Promise.all(entries.map(async item => { try { const doc = await readProject(String(item.path).split('/').pop().replace(/\.json$/, '')); return { id: doc.id, name: doc.name, path: projectPath(doc.id), updatedAt: doc.updatedAt || '' }; } catch { return null; } }));
+    const docs = await Promise.all(entries.map(async item => { try { const doc = await readProject(String(item.path).split('/').pop().replace(/\.json$/, '')); const audio = AUDIO_EXTENSIONS.includes(extensionOf(doc.source?.name)); return { id: doc.id, name: doc.name, path: projectPath(doc.id), updatedAt: doc.updatedAt || '', ...(doc.source ? { media: audio ? { kind: 'audio' } : { kind: 'video', url: viewUrl(base, doc.source.native) } } : {}) }; } catch { return null; } }));
     return docs.filter(Boolean).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))).slice(0, 20);
   }
   const info = () => ({ id: current.id, name: current.name, path: projectPath(current.id), updatedAt: current.updatedAt });

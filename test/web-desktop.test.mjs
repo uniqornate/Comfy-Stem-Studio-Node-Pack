@@ -298,12 +298,22 @@ test('project actions: rename, new, copy, recent and relink', async () => {
   const fresh = await desktop.projectAction('new', { ...payload, projectId: copy.info.id }, 'Blank');
   assert.equal(fresh.source, null);
   const recent = await desktop.recentProjects(); assert.equal(recent.length, 3);
+  const video = recent.find(item => item.id === session.info.id);
+  assert.equal(video.media.kind, 'video');
+  assert.match(video.media.url, /\/view\?/);
   const back = await desktop.projectAction('recent', { ...payload, projectId: fresh.info.id }, recent.find(item => item.id === session.info.id).path);
   assert.equal(back.info.id, session.info.id); assert.equal(back.source.missing, false);
   const relinked = await desktop.projectAction('relink', { ...payload }, undefined);
   assert.equal(relinked.source.missing, false); assert.equal(server.input.size, 2);
   await assert.rejects(desktop.projectAction('nope', payload), /Unknown project action/);
   await assert.rejects(desktop.saveProject({ projectId: 'other', runs: [], view: {} }), /project changed/);
+});
+test('audio projects are listed with an audio symbol instead of a video preview', async () => {
+  const server = fakeComfy();
+  const { desktop } = make(server, { pickFile: async () => new File([new Uint8Array([1, 2])], 'song.wav') });
+  const { session } = await withSource(desktop);
+  const item = (await desktop.recentProjects()).find(project => project.id === session.info.id);
+  assert.deepEqual(item.media, { kind: 'audio' });
 });
 test('project deletion removes only the selected project record and replaces an active project', async () => {
   const server = fakeComfy(); const { desktop } = make(server);
