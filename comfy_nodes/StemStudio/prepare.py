@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tarfile
 import threading
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -189,7 +190,7 @@ def load_manifest(setup_dir):
     for pack in manifest['packs']:
         for entry in pack['files']:
             safe_relative(entry['path'])
-            if not entry['url'].startswith('https://'):
+            if any(not url.startswith('https://') for url in [entry['url'], *entry.get('fallbackUrls', [])]):
                 raise ValueError('Model downloads must use HTTPS.')
     return manifest
 
@@ -269,11 +270,21 @@ def prepare_models(job, manifest, model_root, wanted, node_dir, opener=None):
         label = entry['path']
 
         def progress(have, size, base=base, label=label):
-            job.update(phase='downloading', message=f'Downloading {label}', detail=f'{(base + have) / 1048576:.0f} of {total / 1048576:.0f} MiB')
-        download_file(entry['url'], Path(model_root) / safe_relative(entry['path']), entry['size'], entry['algorithm'], entry['hash'], progress, job.cancel_event.is_set, opener)
+            job.update(phase='downloading', message=f'Downloading {label}', percent=round((base + have) / total * 100), detail=f'{(base + have) / 1048576:.0f} of {total / 1048576:.0f} MiB')
+        urls = [entry['url'], *entry.get('fallbackUrls', [])]
+        for index, url in enumerate(urls):
+            try:
+                download_file(url, Path(model_root) / safe_relative(entry['path']), entry['size'], entry['algorithm'], entry['hash'], progress, job.cancel_event.is_set, opener)
+                break
+            except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError) as problem:
+                job.check()
+                if index == len(urls) - 1:
+                    raise
+                job.update(phase='downloading', message=f'Retrying {label} from an alternate source', detail=str(problem))
         done += entry['size']
+        job.update(percent=round(done / total * 100))
     write_runtime(node_dir, model_root)
-    job.update(phase='complete', message='Model packs verified. Run the audio engine check, then separate.', detail='')
+    job.update(phase='complete', message='Model packs verified. Check the engine, then separate.', percent=100, detail='')
 
 
 # ---- private Python runtimes (SAM Audio, GuideSep) ------------------------------------------------------

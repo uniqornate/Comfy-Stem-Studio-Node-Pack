@@ -9,6 +9,7 @@ import tempfile
 import time
 import types
 import unittest
+import urllib.error
 import zipfile
 from pathlib import Path
 from unittest.mock import patch
@@ -155,6 +156,26 @@ class ManifestAndDownloadTests(unittest.TestCase):
             self.assertEqual(Path(runtime['model_root']), root)
             with self.assertRaises(ValueError):
                 prepare.prepare_models(job, manifest, root, ['nope'], node)
+
+    def test_model_pack_uses_pinned_fallback_after_http_error(self):
+        data = b'bandit-weights'
+        manifest = {'packs': [{'id': 'bandit', 'name': 'BandIt', 'files': [{
+            'path': 'bandit-v2/checkpoint-multi.ckpt', 'url': 'https://primary.test/model',
+            'fallbackUrls': ['https://fallback.test/model'], 'size': len(data),
+            'algorithm': 'SHA256', 'hash': sha(data)}]}]}
+        calls = []
+
+        def opener(request, timeout):
+            calls.append(request.full_url)
+            if request.full_url.startswith('https://primary.test/'):
+                raise urllib.error.HTTPError(request.full_url, 403, 'Forbidden', {}, None)
+            return FakeResponse(data)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root, node = Path(tmp, 'models'), Path(tmp, 'node'); node.mkdir()
+            prepare.prepare_models(prepare.Job(), manifest, root, ['bandit'], node, opener)
+            self.assertEqual(calls, ['https://primary.test/model', 'https://fallback.test/model'])
+            self.assertTrue(prepare.pack_status(manifest, root)[0]['ready'])
 
 
 class RuntimeTests(unittest.TestCase):

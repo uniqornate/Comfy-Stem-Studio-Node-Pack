@@ -38,8 +38,7 @@ import { helpKeyApplies, playbackKeyApplies } from './keys.mjs';
 import { removeChannels, ungroupDetails } from './channels.mjs';
 import { emptyHistory, record, undo, redo, type History } from './history.mjs';
 import { analyzeSource, suggestModel } from './source-profile.mjs';
-import type { BatchOptions, MixExportOptions } from './types';
-const STEM_MODELS = ['mrx', 'bandit', 'sfc'];
+import type { BatchOptions, MixExportOptions, ModelPackState } from './types';
 const AUDIO_SOURCE = /\.(mp3|wav|flac|m4a|aac|ogg|opus)$/i;
 type WorkspaceSnapshot = { runs: StemJob[]; selectedRun: string; timelines: Record<string, TimelineView>; hiddenStemIds: string[] };
 
@@ -75,6 +74,8 @@ function App() {
   const pendingTransport = useRef<ProjectSession['view']['transport'] | null>(null);
   const [mediaError, setMediaError] = useState(false);
   const [engine, setEngine] = useState<Engine | null>(null);
+  const [modelPackState, setModelPackState] = useState<ModelPackState | null>(null);
+  const [modelSetupBusy, setModelSetupBusy] = useState(false);
   const [job, setJob] = useState<StemJob>({ phase: 'idle', message: '', stems: [], canCancel: false });
   const [timelineExpanded, setTimelineExpanded] = useState(false);
   // The preview can sit behind the timeline (arrange view only): fitted to the timeline's rectangle, faded by an opacity.
@@ -155,7 +156,6 @@ function App() {
   const [target, setTarget] = useState(remembered.target);
   const [autoThreshold] = useState(remembered.autoThreshold);
   const [threshold] = useState(remembered.threshold);
-  useEffect(() => { const available = engine?.models; if (STEM_MODELS.includes(model) && available?.length && !available.includes(model)) setModel(['mrx', 'bandit', 'sfc'].find(key => available.includes(key)) || available[0]); }, [engine?.models, model]);
   useEffect(() => { try { localStorage.setItem('workspacePreferences', JSON.stringify({ model, activeOperation, target, autoThreshold, threshold })); } catch {} }, [model, activeOperation, target, autoThreshold, threshold]);
   const currentRun = runs.find(run => run.runId === selectedRun) || runs.at(-1);
   const activeId = currentRun?.runId || '';
@@ -329,7 +329,7 @@ function App() {
     initialized.current = true;
     (async () => {
       const saved = await window.desktop!.getProfile(); setProfile(saved);
-      if (saved.setupComplete) setSettings(false);
+      if (saved.setupComplete && !nodePack) setSettings(false);
       if (saved.managedProxy) {
         setPreparingProxy(true); setBusy(true);
         try {
@@ -419,11 +419,12 @@ function App() {
   const samReady = !!engine?.sam && !!engine?.samPrompts && !!sam?.ready;
   const musicReady = !!engine?.music && !!engine?.musicModel;
   const ussReady = !!engine?.targets?.includes(target);
-  const modelReady = modelKind === 'stems' || (modelKind === 'music' && musicReady) || (modelKind === 'uss' && ussReady) || (modelKind === 'prompt' && playback.duration > 0 && samReady && !sourceGuidanceError);
+  const stemReady = nodePack ? !!modelPackState?.packs.find(pack => pack.id === model)?.ready : !!engine?.models?.includes(model);
+  const modelReady = (modelKind === 'stems' && stemReady) || (modelKind === 'music' && musicReady) || (modelKind === 'uss' && ussReady) || (modelKind === 'prompt' && playback.duration > 0 && samReady && !sourceGuidanceError);
   const runLabel = modelKind === 'stems' ? 'Separate stems' : modelKind === 'music' ? 'Separate music' : modelKind === 'uss' && target === 'All' ? 'Extract all sounds' : 'Extract sound';
   const setupName = modelKind === 'prompt' ? 'SAM' : modelKind === 'music' ? '6-stem' : 'USS';
   const modalFor = (kind?: string) => kind === 'prompt' ? 'sam' : kind === 'uss' ? 'uss' : kind === 'music' ? 'music' : null;
-  const separationHint = !source ? 'Choose a source first.' : !connected ? 'Check your ComfyUI and proxy connection first.' : !engine?.ready ? 'Audio engine is not ready. Check connection settings or retry setup.' : modelKind === 'prompt' ? (!samReady ? 'Prepare SAM Audio first.' : sourceGuidanceError || 'SAM Audio pulls the described sound from the whole source.') : modelKind === 'music' ? (!musicReady ? 'Download the music model first.' : 'Six stereo music stems. The original source stays untouched.') : modelKind === 'uss' ? (!ussReady ? 'USS models are not installed, or the integration is out of date.' : target === 'All' ? 'Every detected sound class becomes its own channel.' : `Pulls "${target}" out of the whole source.`) : 'Three mono stems. The original source stays untouched.';
+  const separationHint = !source ? 'Choose a source first.' : !connected ? 'Check your ComfyUI connection first.' : !engine?.ready ? 'Audio engine is not ready. Check connection settings.' : modelKind === 'stems' && !stemReady ? 'Download this model from the Models setup before separating.' : modelKind === 'prompt' ? (!samReady ? 'Prepare SAM Audio first.' : sourceGuidanceError || 'SAM Audio pulls the described sound from the whole source.') : modelKind === 'music' ? (!musicReady ? 'Download the music model first.' : 'Six stereo music stems. The original source stays untouched.') : modelKind === 'uss' ? (!ussReady ? 'USS models are not installed, or the integration is out of date.' : target === 'All' ? 'Every detected sound class becomes its own channel.' : `Pulls "${target}" out of the whole source.`) : 'Three mono stems. The original source stays untouched.';
   async function separate() {
     if (!window.desktop || !source || !canSeparate || !modelReady) return;
     usageKey.current = modelKind === 'stems' ? model : modelKind === 'music' ? 'music6' : modelKind === 'uss' ? 'uss' : 'sam';
@@ -512,7 +513,14 @@ function App() {
     if (!runId || (jobBusy && job.rootRunId === runId)) return;
     setRuns(values => ungroupDetails(values, runId, parentId));
   }
-  function chooseModel(id: string) { setModel(id); setModelModal(modalFor(MODELS.find(item => item.id === id)?.kind)); }
+  function chooseModel(id: string) {
+    setModel(id);
+    const kind = MODELS.find(item => item.id === id)?.kind;
+    const missing = kind === 'stems' ? !modelPackState?.packs.find(pack => pack.id === id)?.ready
+      : kind === 'music' ? !musicReady : kind === 'prompt' ? !samReady : kind === 'uss' ? !modelPackState?.packs.find(pack => pack.id === 'uss')?.ready : false;
+    if (nodePack && missing) { setSettings(true); return; }
+    setModelModal(modalFor(kind));
+  }
   function makeReference(stem: Stem) { setReference({ name: stem.label, size: stem.size, url: stem.url }); setSaveNotice(`"${stem.label}" is now the GuideSep reference. Right-click a channel, choose Extract sound and pick GuideSep.`); }
   async function exportMixFile(options: MixExportOptions) {
     if (!window.desktop) return null;
@@ -522,7 +530,7 @@ function App() {
     return path;
   }
   const batchOptions: BatchOptions | null = modelKind === 'stems' ? { mode: 'stems', model } : modelKind === 'music' ? { mode: 'music' } : modelKind === 'uss' ? { mode: 'uss', target, autoThreshold: !!engine?.autoThreshold } : sourceGuidance.description?.trim() ? { mode: 'sam', samModel: samVariant, target: sourceGuidance.description.trim() } : null;
-  const batchBlocked = !connected ? 'Check the ComfyUI connection first' : !engine?.ready ? 'The audio engine is not ready' : modelKind === 'stems' ? (engine.models?.includes(model) ? '' : 'This model is not installed') : modelKind === 'music' ? (musicReady ? '' : 'Download the music model first') : modelKind === 'uss' ? (ussReady ? '' : 'Choose an installed USS sound first') : (!samReady ? 'Prepare SAM Audio first' : !sourceGuidance.description?.trim() ? 'Describe the sound in the SAM options first' : '');
+  const batchBlocked = !connected ? 'Check the ComfyUI connection first' : !engine?.ready ? 'The audio engine is not ready' : modelKind === 'stems' ? (stemReady ? '' : 'This model is not installed') : modelKind === 'music' ? (musicReady ? '' : 'Download the music model first') : modelKind === 'uss' ? (ussReady ? '' : 'Choose an installed USS sound first') : (!samReady ? 'Prepare SAM Audio first' : !sourceGuidance.description?.trim() ? 'Describe the sound in the SAM options first' : '');
   const batchLabel = modelKind === 'stems' ? modelName(model) || model : modelKind === 'music' ? 'HTDemucs · six music stems' : modelKind === 'uss' ? `USS · ${target === 'All' ? 'all detected sounds' : target}` : `SAM Audio · ${sourceGuidance.description?.trim() || 'no description yet'}`;
   useEffect(() => {
     setSuggestion(null);
@@ -598,11 +606,11 @@ function App() {
           <div className="control-content" tabIndex={0} aria-label="Separator controls">
             {panelTab === 'single' && <button className="source-card" onClick={openVideo} disabled={jobBusy || videoExporting || projectBusy || !project}><span className="source-icon"><Clapperboard size={17}/></span><span className="source-description"><strong>{source ? source.name : 'Add video or audio'}</strong><small>{source ? source.missing ? 'Missing video · relink in Projects' : `${(source.size / 1048576).toFixed(1)} MiB` : 'MP4, MOV, MKV, MP3, WAV, FLAC and more'}</small></span><Plus size={15}/></button>}
             <div className={`operation-section ${activeOperation === 'stems' ? 'is-selected' : ''}`} onFocusCapture={() => setActiveOperation('stems')} onPointerDownCapture={() => setActiveOperation('stems')}>
-            <ModelPicker value={model} onChange={chooseModel} disabled={jobBusy} installed={{ mrx: engine?.models ? engine.models.includes('mrx') : undefined, bandit: engine?.models ? engine.models.includes('bandit') : undefined, sfc: engine?.models ? engine.models.includes('sfc') : undefined, sam: engine ? !!engine.sam : undefined, music6: engine ? musicReady : undefined, uss: engine ? !!engine.targets?.length : undefined }}/>
+            <ModelPicker value={model} onChange={chooseModel} disabled={jobBusy} installed={{ mrx: nodePack ? modelPackState?.packs.find(pack => pack.id === 'mrx')?.ready : engine?.models?.includes('mrx'), bandit: nodePack ? modelPackState?.packs.find(pack => pack.id === 'bandit')?.ready : engine?.models?.includes('bandit'), sfc: nodePack ? modelPackState?.packs.find(pack => pack.id === 'sfc')?.ready : engine?.models?.includes('sfc'), sam: engine ? samReady : undefined, music6: engine ? musicReady : undefined, uss: engine ? !!engine.targets?.length : undefined }}/>
             {panelTab === 'single' ? <>
               <button className="model-summary" disabled={jobBusy || modelKind === 'stems'} onClick={() => setModelModal(modalFor(modelKind))} data-tip={modelKind === 'stems' ? MODELS.find(item => item.id === model)?.detail : 'Open options'}><span>{modelKind === 'prompt' ? `${modelName(model)} · ${samVariant === 'small-tv' ? 'Small' : 'Large'} · ${sourceGuidance.visualOnly ? 'Visual target' : sourceGuidance.description?.trim() || 'Describe the sound'}` : modelKind === 'uss' ? `${modelName(model)} · ${target === 'All' ? 'All detected sounds' : target}` : modelName(model)}</span>{modelKind !== 'stems' && <SlidersHorizontal size={13}/>}</button>
               {suggestion && suggestion.model !== model && modelKind === 'stems' && <button className="model-suggestion" onClick={() => chooseModel(suggestion.model)} data-tip={`${suggestion.text}\n${suggestion.detail}`}><Lightbulb size={12}/><span>{suggestion.text} · try {MODELS.find(item => item.id === suggestion.model)?.short}</span></button>}
-              <button className="primary-button" disabled={modelKind !== 'stems' && !modelReady ? jobBusy : !canSeparate} onClick={() => { if (modelKind !== 'stems' && !modelReady) setModelModal(modalFor(modelKind)); else void separate(); }} title={separationHint}>{jobBusy ? <LoaderCircle size={17} className="spin"/> : <AudioLines size={17}/>} {jobBusy ? 'Working' : modelKind !== 'stems' && !modelReady ? `Set up ${setupName}` : runLabel}{activeOperation === 'stems' && !jobBusy && <kbd>Ctrl ↵</kbd>}<ArrowUpRight size={16}/></button>
+              <button className="primary-button" disabled={jobBusy || projectBusy || !window.desktop || (modelReady && !canSeparate)} onClick={() => { if (!modelReady && nodePack) setSettings(true); else if (!modelReady) setModelModal(modalFor(modelKind)); else void separate(); }} title={separationHint}>{jobBusy ? <LoaderCircle size={17} className="spin"/> : <AudioLines size={17}/>} {jobBusy ? 'Working' : !modelReady ? `Set up ${modelKind === 'stems' ? modelName(model) : setupName}` : runLabel}{activeOperation === 'stems' && !jobBusy && <kbd>Ctrl ↵</kbd>}<ArrowUpRight size={16}/></button>
               {!jobBusy && (job.phase === 'failed' || job.phase === 'cancelled') && <p className="helper" role="status">{job.message}</p>}
               {job.canCancel && <button className="quiet-button" onClick={() => window.desktop?.cancelSeparation().then(setJob).catch(cause => setError(String(cause)))}>Cancel</button>}
             </> : <BatchPanel profile={profile} options={batchOptions} label={batchLabel} blocked={batchBlocked}/>}
@@ -647,10 +655,10 @@ function App() {
       <div className="modal-actions"><span className="subtle">{projectBusy ? 'Working…' : 'Autosaved'}</span><button className="primary-button" disabled={projectBusy} onClick={() => { void flushProject().then(() => setProjectsOpen(false)).catch(cause => setError(String(cause))); }}><Save size={14}/> Save</button></div>
     </section></div>}
     {exportOpen && <div className="modal-backdrop"><section className="connection-modal export-modal" role="dialog" aria-modal="true" aria-labelledby="export-title"><div className="modal-top"><span className="eyebrow"><img className="comfy-modal-icon" src={comfyIcon} alt="Comfy"/> VIDEO EXPORT</span><button className="icon-button" disabled={videoExporting} onClick={() => setExportOpen(false)} aria-label="Close export"><X size={18}/></button></div><h2 id="export-title">Keep the picture.</h2><p className="modal-description">Saved by ComfyUI. Original video + lossless FLAC audio.</p><label>Audio<select value={exportMode} disabled={videoExporting} onChange={event => setExportMode(event.target.value as 'mix' | 'tracks')}><option value="mix">Current mix · mute, solo and levels</option><option value="tracks">Separate stem tracks · original levels</option></select></label><p className="helper">{exportMode === 'tracks' ? 'Embeds every stem as a separate selectable audio track. Mixer controls are ignored.' : 'Replaces the source audio with the current stem mix.'} MP4 · native ComfyUI SaveVideo.</p>{videoExporting && <div role="status"><progress max="1" value={exportState.progress}/><p className="helper">{exportState.message}</p></div>}{error && <p className="error-banner" role="alert">{error}</p>}<div className="modal-actions">{videoExporting ? <button className="secondary-button" onClick={() => void window.desktop?.cancelExport().catch(cause => setError(String(cause)))}>Cancel export</button> : <button className="secondary-button" onClick={() => setExportOpen(false)}>Cancel</button>}<button className="primary-button" disabled={videoExporting || !playback.duration} onClick={() => void exportVideo()}>{videoExporting ? 'Exporting…' : 'Export video'}</button></div></section></div>}
-    {settings && <div className="modal-backdrop" onClick={event => { if (event.target === event.currentTarget && !busy && !saving && !proxyWorking) setSettings(false); }}>
+    {settings && <div className="modal-backdrop" onClick={event => { if (event.target === event.currentTarget && !busy && !saving && !proxyWorking && !modelSetupBusy) setSettings(false); }}>
       <section className="connection-modal settings-modal" role="dialog" aria-modal="true" aria-labelledby="connection-title">
-        <header><span className="mini-title"><img className="comfy-modal-icon" src={comfyIcon} alt="Comfy"/><strong id="connection-title">Connection</strong></span><button className="icon-button" aria-label="Close connection settings" disabled={busy || saving || proxyWorking} onClick={() => setSettings(false)}><X size={15}/></button></header>
-        {nodePack ? <><p className="settings-note">Running inside ComfyUI. Stem Studio uses this ComfyUI directly: no API proxy, address or folder is needed.</p><ModelPacks onChange={() => { void verify(); }}/></> : <>
+        <header><span className="mini-title"><img className="comfy-modal-icon" src={comfyIcon} alt="Comfy"/><strong id="connection-title">{nodePack ? 'Model setup' : 'Connection'}</strong></span><button className="icon-button" aria-label="Close connection settings" disabled={busy || saving || proxyWorking || modelSetupBusy} onClick={() => setSettings(false)}><X size={15}/></button></header>
+        {nodePack ? <><p className="settings-note">Choose models to prepare in this ComfyUI. Existing files are checked and reused.</p><ModelPacks profile={profile} onState={setModelPackState} onBusyChange={setModelSetupBusy} onChange={() => { void verify(); }}/></> : <>
         <div className="settings-grid">
           <label>ComfyUI<input value={profile.comfyUrl} disabled={busy || saving || proxyWorking} spellCheck={false} onChange={e => { setProfile({ ...profile, comfyUrl: e.target.value }); setConnection(null); setError(''); }}/></label>
           <label>API Proxy<input value={profile.proxyUrl} disabled={busy || saving || proxyWorking} spellCheck={false} onChange={e => { setProfile({ ...profile, proxyUrl: e.target.value }); setConnection(null); setError(''); }}/></label>
@@ -673,7 +681,7 @@ function App() {
           {proxyState?.detail && <details className="proxy-guide"><summary>Details</summary><pre>{proxyState.detail}</pre></details>}
         </div>
         </>}
-        {nodePack ? <footer><span/><span><button className="secondary-button" onClick={verify} disabled={busy}>{busy ? <LoaderCircle size={13} className="spin"/> : <Link2 size={13}/>} Check</button><button className="primary-button" onClick={() => setSettings(false)}>Done</button></span></footer> : <footer>
+        {nodePack ? <footer><span/><span><button className="secondary-button" onClick={verify} disabled={busy || modelSetupBusy}>{busy ? <LoaderCircle size={13} className="spin"/> : <Link2 size={13}/>} Check</button><button className="primary-button" disabled={modelSetupBusy} onClick={() => setSettings(false)}>Done</button></span></footer> : <footer>
           <button className="quiet-button" onClick={() => setSettings(false)} disabled={busy || saving || proxyWorking}><ArrowLeft size={12}/> Continue without saving</button>
           <span><button className="secondary-button" onClick={verify} disabled={busy || saving || proxyWorking}>{busy ? <LoaderCircle size={13} className="spin"/> : <Link2 size={13}/>} Check</button><button className="primary-button" onClick={saveConnection} disabled={busy || saving || proxyWorking}>{saving ? <LoaderCircle size={13} className="spin"/> : <Save size={13}/>} Save</button></span>
         </footer>}

@@ -505,6 +505,20 @@ body{min-width:0}.layout-zoom{display:flex;align-items:center;gap:3px;border:1px
 .pack-consent input{width:14px;height:14px;margin:1px 0 0;padding:0;accent-color:#f2ff59;flex-shrink:0}
 .pack-status{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:10.5px;color:var(--muted)}
 .pack-status>span{flex:1;min-width:0;overflow-wrap:anywhere}
+.settings-modal:has(.model-setup){width:min(700px,calc(100vw - 28px));max-height:calc(100vh - 28px)}
+.model-setup{margin:8px 0;padding:12px 14px}
+.model-setup li{grid-template-columns:minmax(0,1fr) 60px 70px;min-height:44px}
+.model-setup .pack-choice{display:flex;align-items:center;gap:10px;min-width:0;margin:0;cursor:pointer}
+.model-setup .pack-choice input{width:15px;height:15px;flex:none;margin:0;accent-color:var(--yellow)}
+.model-setup .pack-name small{white-space:normal;line-height:1.3}
+.model-setup .pack-state{font-size:10px;color:var(--dim)}
+.model-setup .pack-token{display:flex;flex-direction:column;gap:3px;margin:9px 0 0;font-size:10.5px}
+.model-setup .pack-token input{width:100%;margin:0}
+.model-setup .pack-token small{color:var(--dim);line-height:1.4}
+.model-setup .pack-actions{display:flex;align-items:center;gap:12px;margin-top:11px}
+.model-setup .pack-actions .primary-button{min-height:34px;padding:7px 13px;font-size:11px;border-radius:9px}
+.model-setup .pack-progress{display:block;width:100%;height:5px;margin-top:8px;accent-color:var(--yellow)}
+@media(max-width:560px){.model-setup li{grid-template-columns:minmax(0,1fr) 55px}.model-setup .pack-state{display:none}}
 .settings-modal footer{align-items:center}
 
 .mute-warning-bank .all-muted{padding:0;background:#f2ff5914;color:var(--yellow)}

@@ -24,7 +24,7 @@ export type ProjectView = { selectedRun?: string; hiddenStemIds?: string[]; mode
 export type ProjectInfo = { id: string; name: string; path: string; updatedAt: string; media?: { kind: 'video' | 'audio'; url?: string } };
 export type ProjectSession = { info: ProjectInfo; source: Source | null; runs: StemJob[]; view: ProjectView; job: StemJob; warnings: string[] };
 export type ProjectPayload = { projectId: string; runs: StemJob[]; view: ProjectView };
-export type ModelPackState = { phase: string; message: string; detail: string; packs: { id: string; name: string; license: string; ready: boolean; size: number }[] };
+export type ModelPackState = { phase: string; message: string; detail: string; percent?: number; packs: { id: string; name: string; license: string; ready: boolean; size: number }[] };
 export interface Desktop {
   /** True when the UI runs inside ComfyUI as a node pack (browser adapter) instead of the Electron app. */
   nodePack?: boolean;

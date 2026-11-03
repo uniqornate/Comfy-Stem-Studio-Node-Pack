@@ -8,6 +8,8 @@
 
 | Work | Status | Owner | Scope | Next |
 |---|---|---|---|---|
+| W-20261104-01 | WAITING_USER | Codex | Unified NodePack model setup, missing-model gating and alternate source retry; updated installed custom node in place. | User restarts ComfyUI and checks setup selection, Hugging Face token entry, downloads, and BandIt/MRX buttons. |
+| W-20261103-14 | WAITING_USER | Codex | Reinstalled current NodePack 0.13.40 in ComfyUI with active model folders emptied; preserved old installation, weights and session records in place or backups. | User starts ComfyUI and checks model download and readiness in NodePack; desktop setup follows after feedback. |
 | W-20261103-13 | WAITING_USER | Codex | Mirrored quick Arrange/normal view transition, rebuilt bundled app and published current NodePack source. | User checks view transitions and latest controls after updating the installed NodePack. |
 | W-20261031-12 | WAITING_USER | Codex | Mirrored group bus controls and horizontal master fader with project state, preview/export mix resolution and rebuilt app assets; installed copy untouched. | User checks after a chosen NodePack update. |
 | W-20261031-11 | WAITING_USER | Codex | Mirrored compact Projects header actions and rebuilt bundled app assets; installed ComfyUI copy untouched. | User checks the header after a chosen NodePack update. |
@@ -33,9 +35,33 @@
 
 ### Next actions
 
-1. User checks group bus controls, master fader and exports after a chosen NodePack installation into ComfyUI; the currently installed 0.13.32 copy remains untouched.
+1. User restarts ComfyUI and checks the unified NodePack model setup, selected downloads and model buttons. Handle desktop setup after that feedback.
 
 ## CHRONOLOGICAL LOG
+
+### W-20261104-01: Unified NodePack model setup
+
+- Agent: Codex (GPT-6) | Provider: OpenAI | Surface: Codex desktop
+
+  Time: 2026-11-04T00:00:20+03:00 | Work: W-20261104-01
+
+  Trigger: User reported that NodePack setup only offered individual downloads, lacked the Hugging Face token field, and BandIt/MRX selections did not lead to a usable action while weights were missing.
+  Change: Replaced the per-pack buttons with one selectable list of the four separator packs plus SAM Small/Large, GuideSep, HTDemucs, Stable Audio 3 Small/Medium and MMAudio. A single action queues chosen preparations sequentially with per-model progress, cancellation and an unsaved Hugging Face read token for SAM. Missing model tiles open setup and separator execution is gated by model status. ComfyUI's separator model choices now require complete files, including SFC. The core downloader tries pinned fallback URLs after source HTTP/network failures. Rebuilt app assets and copied changed source, Python and assets into the installed NodePack while ComfyUI was running; Python changes require a restart. Model backup and project/session directories were not changed. No package or push was made.
+  Validation: TypeScript/Vite build passed; 161 JavaScript tests and 57 Python tests passed. Installed changed files and referenced assets match source hashes; active audio_separation and mmaudio model folders remain empty. No live UI, download or media test was run.
+  Artifacts: src/ModelPacks.tsx, src/main.tsx, src/styles.css, src/types.ts, comfy_nodes/StemStudio/extra_nodes.py, comfy_nodes/StemStudio/prepare.py, comfy_nodes/StemStudio/app, test/model_paths_test.py, test/web_routes_test.py, docs/HANDOFF.md; installed ComfyUI/custom_nodes/Comfy-Stem-Studio-Node-Pack.
+  Next: User restarts ComfyUI, selects models in NodePack setup, tests downloads and BandIt/MRX interactions, then reports results before desktop setup.
+
+### W-20261103-14: Fresh NodePack model preparation test setup
+
+- Agent: Codex (GPT-6) | Provider: OpenAI | Surface: Codex desktop
+
+  Time: 2026-11-03T22:32:55+03:00 | Work: W-20261103-14
+
+  Trigger: User requested a clean model installation test in NodePack first, preserving sessions, then desktop. No packaging or push.
+  Change: Moved the prior modified 0.13.32 installed copy to `_stemstudio-nodepack-backup-20261103` and installed a clean clone of current main 0.13.40 at commit `56d5da159da24b920091f1c8aaba364f2ad428bb`. GitHub clone failed due DNS, so the clone came from the clean local repository whose HEAD was verified against GitHub main earlier in this turn. Moved all Stem Studio audio-separation and MMAudio model files out of active ComfyUI model paths to `_stemstudio-models-backup-20261103`, leaving both active folders empty. Permanent deletion was rejected by automatic approval review. Session and project directories were untouched.
+  Validation: Installed git HEAD and clean working tree checked; bundled app index exists; active model folders have zero children; user/default/stemstudio has three project files, input/StemStudio has 34 directories and output/StemStudio has 39. ComfyUI port 8188 was not listening. No live ComfyUI or media test was run.
+  Artifacts: docs/HANDOFF.md; installed `ComfyUI/custom_nodes/Comfy-Stem-Studio-Node-Pack`; portable-root backup folders `_stemstudio-nodepack-backup-20261103` and `_stemstudio-models-backup-20261103`.
+  Next: User starts ComfyUI and tests NodePack model download and readiness, then reports results before desktop setup.
 
 ### W-20261103-13: Mirrored Arrange view transition and publication
 
