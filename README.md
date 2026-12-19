@@ -4,6 +4,17 @@ Separate a video's soundtrack into editable stems, pull single sounds out of it 
 
 There is also a Windows desktop app with the same workspace: [Comfy-Stem-Studio](https://github.com/uniqornate/Comfy-Stem-Studio). This repository is the ComfyUI-native version. Status: implemented and covered by mock tests, **not yet confirmed in a real ComfyUI frontend**; please report what you see.
 
+## New in Stem Studio
+
+- **Dialogue Repair** is under the source card in **Separator > Single**. Open it to add media or use **Repair dialogue** on a channel. Choose Restore, Preserve or experimental MiniMax H3, download missing files on demand, then switch between original and repaired takes. [Model details](docs/MODELS.md#dialogue-repair)
+- **Long video-guided Brush** joins overlapping MMAudio sections automatically into one take. Text-only MMAudio still supports up to 12 seconds.
+- **MCP** lets local agents separate stems, repair speech, extract sounds, add video-guided audio and export media. [Connect an MCP client](docs/MCP.md)
+- [Watch the Stem Studio deep dive](https://youtu.be/KtZDg6Ej4LY)
+
+### Support development
+
+Optional donations on Solana (SOL) · `FRZE4duhe8GoZ265JHWbFo1n9ScXTcru9Pzp68H4aE6i`
+
 ## What you get
 
 - **Separation** of dialogue, music and effects with MERL MRX (default), BandIt v2 or SFC-Locoformer, and **six music stems** (vocals, drums, bass, guitar, piano, other) with HTDemucs.

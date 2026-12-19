@@ -1,3 +1,4 @@
+import { repairChannels } from './dialogue-repair.mjs';
 // Node pack mode: a browser implementation of the Desktop interface (src/types.ts) that talks only to the
 // ComfyUI that serves the page (same origin). No Electron, SDK, API proxy or native file dialogs are used.
 // Everything below is injectable (fetch, storage, file picking, saving) so it can be tested without a browser.
@@ -262,7 +263,7 @@ export function createWebDesktop(env = {}) {
       for (const stem of run.stems) {
         const ok = await exists(stem.native);
         if (ok) outputs.set(stem.id, { ref: stem.native, name: `${stem.label.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 100)}-${stem.id.slice(0, 8)}.flac` });
-        stems.push({ id: stem.id, label: stem.label, size: stem.size, ...(Number.isFinite(stem.start) && Number.isFinite(stem.end) ? { start: stem.start, end: stem.end, channelKey: stem.channelKey } : {}), ...(stem.parentId ? { parentId: stem.parentId } : {}), ...(stem.kind === 'brush' ? { kind: 'brush' } : {}), url: ok ? viewUrl(base, stem.native) : '', missing: !ok });
+        stems.push({ id: stem.id, label: stem.label, size: stem.size, ...(Number.isFinite(stem.start) && Number.isFinite(stem.end) ? { start: stem.start, end: stem.end, channelKey: stem.channelKey } : {}), ...(stem.parentId ? { parentId: stem.parentId } : {}), ...(stem.kind === 'brush' || stem.kind === 'repair' ? { kind: stem.kind } : {}), url: ok ? viewUrl(base, stem.native) : '', missing: !ok });
         if (!ok) warnings.push(`Missing channel: ${stem.label}`);
       }
       runs.push({ ...run, stems });
@@ -307,7 +308,7 @@ export function createWebDesktop(env = {}) {
       const existing = known.get(stem.id); const output = outputs.get(stem.id);
       if (!existing && !output) throw Error(`Channel is unavailable: ${stem.label}`);
       const label = String(stem.label).slice(0, 160) || 'Channel';
-      return existing ? { ...existing, label } : { id: stem.id, label, size: stem.size, native: output.ref, ...(Number.isFinite(stem.start) && Number.isFinite(stem.end) ? { start: stem.start, end: stem.end, channelKey: stem.channelKey } : {}), ...(stem.parentId ? { parentId: stem.parentId } : {}), ...(stem.kind === 'brush' ? { kind: 'brush' } : {}) };
+      return existing ? { ...existing, label } : { id: stem.id, label, size: stem.size, native: output.ref, ...(Number.isFinite(stem.start) && Number.isFinite(stem.end) ? { start: stem.start, end: stem.end, channelKey: stem.channelKey } : {}), ...(stem.parentId ? { parentId: stem.parentId } : {}), ...(stem.kind === 'brush' || stem.kind === 'repair' ? { kind: stem.kind } : {}) };
     }) }));
     const next = validateProject({ ...current, updatedAt: new Date().toISOString(), runs: durable, view });
     await writeProject(next); current = next; lastInput = input; return info();
@@ -444,10 +445,10 @@ export function createWebDesktop(env = {}) {
       if (active) throw Error('A separation job is already active.');
       if (!options || typeof options !== 'object' || Array.isArray(options)) throw Error('Invalid separation options.');
       if (!['sfc', 'bandit', 'mrx'].includes(options.model || 'mrx')) throw Error('Unknown model.');
-      if (options.mode && !['stems', 'uss', 'sam', 'guidesep', 'brush', 'music'].includes(options.mode)) throw Error('Unknown operation.');
+      if (options.mode && !['stems', 'uss', 'sam', 'guidesep', 'brush', 'music', 'repair'].includes(options.mode)) throw Error('Unknown operation.');
       const source = parseView(sourceUrl, base, origin); if (!source) throw Error('Choose a source first.');
       const reference = options.mode === 'guidesep' ? parseView(options.referenceUrl, base, origin) : null;
-      const video = (options.mode === 'sam' && options.sam?.visual) || (options.mode === 'brush' && options.brush?.video) ? parseView(options.videoUrl, base, origin) : null;
+      const video = (options.mode === 'sam' && options.sam?.visual) || (options.mode === 'brush' && options.brush?.video) || (options.mode === 'repair' && options.repair?.mode === 'regenerate') ? parseView(options.videoUrl, base, origin) : null;
       if (options.parentId) { const parent = outputs.get(options.parentId); if (!parent || annotate(parent.ref) !== annotate(source)) throw Error('The selected parent channel does not match its audio.'); }
       const prefix = `StemStudio/${current.id}/${uuid()}`;
       const request_ = { ...options, outputPrefix: prefix };
@@ -455,7 +456,7 @@ export function createWebDesktop(env = {}) {
       stemWorkflow(request_);
       if (!batchActive && state.phase === 'complete' && state.runId && state.runId !== delivered && !missed.some(item => item.runId === state.runId)) missed = [...missed, structuredClone(state)].slice(-12);
       active = true; cancelled = false; activeJob = null;
-      state = { phase: 'checking', message: 'Checking audio workflow…', stems: [], canCancel: false };
+      state = { phase: 'checking', message: 'Checking audio workflow…', stems: [], canCancel: false, rootRunId: options.rootRunId };
       const startedAt = Date.now();
       const run = async () => {
         const status = await engineStatus(profile, fetchImpl);
@@ -463,7 +464,8 @@ export function createWebDesktop(env = {}) {
         checkRequest(status, request_, { reference: !!reference, video: !!video, nodePack: true });
         state.phase = 'preparing'; state.message = 'Preparing the soundtrack from the source media…';
         const prepared = await sourceAudio(source);
-        const windows = audioWindows(prepared.duration, prepared.size);
+        // Brush pads to the complete timeline and does its own video windowing.
+        const windows = ['brush', 'repair'].includes(options.mode) ? [null] : audioWindows(prepared.duration, prepared.size);
         const chunked = windows.length > 1;
         if (chunked && !status.chunkAudio) throw Error('Long-audio processing needs the updated Stem Studio node pack. Restart ComfyUI after updating it.');
         const runId = uuid(), allStems = [];
@@ -483,7 +485,7 @@ export function createWebDesktop(env = {}) {
         state.canCancel = true;
         if (result.cancelled) { state.phase = 'cancelled'; state.message = 'Separation cancelled.'; return; }
         const label = options.target;
-        const channels = options.mode === 'music' ? MUSIC_CHANNELS : options.mode === 'brush' ? [{ key: slug(label), label: String(label).slice(0, 60), node: '10' }] : ['uss', 'sam', 'guidesep'].includes(options.mode) ? [{ key: slug(label), label, node: '10' }, { key: 'remainder', label: 'Remainder', node: '11' }] : CHANNELS;
+        const channels = options.mode === 'repair' ? repairChannels(options) : options.mode === 'music' ? MUSIC_CHANNELS : options.mode === 'brush' ? [{ key: slug(label), label: String(label).slice(0, 60), node: '10' }] : ['uss', 'sam', 'guidesep'].includes(options.mode) ? [{ key: slug(label), label, node: '10' }, { key: 'remainder', label: 'Remainder', node: '11' }] : CHANNELS;
         let selected = channels.map(channel => ({ ...channel, file: historyFiles(result.entry, channel.node).find(file => file.type === 'output') }));
         if (options.mode === 'uss' && options.target === 'All') {
           const names = status.targets.filter(name => name !== 'All'); const seen = new Set();
@@ -504,10 +506,12 @@ export function createWebDesktop(env = {}) {
           const size = await fileSize(ref); if (!size) throw Error(`${channel.label} output was empty or missing.`);
           const id = uuid();
           outputs.set(id, { ref, name: options.parentId ? `${options.parentId.slice(0, 8)}-${channel.key}-${id.slice(0, 6)}.flac` : chunked ? `${channel.key}-${String(part + 1).padStart(3, '0')}.flac` : `${channel.key}.flac` });
-          stems.push({ id, label: chunked ? `${channel.label} · ${part + 1}/${windows.length}` : channel.label, size, url: viewUrl(base, ref), ...(chunkRange ? { start: chunkRange.start, end: chunkRange.end, channelKey: channel.key } : {}), ...(options.parentId ? { parentId: options.parentId } : {}), ...(options.mode === 'brush' ? { kind: 'brush' } : {}) });
+          stems.push({ id, label: chunked ? `${channel.label} · ${part + 1}/${windows.length}` : channel.label, size, url: viewUrl(base, ref), ...(chunkRange ? { start: chunkRange.start, end: chunkRange.end, channelKey: channel.key } : {}), ...(options.parentId ? { parentId: options.parentId } : {}), ...(options.mode === 'brush' ? { kind: 'brush' } : {}),
+          ...(options.mode === 'repair' && channel.node === '10' ? { kind: 'repair', parentId: options.parentId || stems[0].id,
+            ...(options.repair.section ? { start: options.repair.section.start, end: options.repair.section.end, channelKey: 'repair' } : {}) } : {}) });
         }
         allStems.push(...stems);
-        state = { phase: part + 1 === windows.length ? 'complete' : 'running', message: chunked ? `Audio section ${part + 1}/${windows.length} ready.` : `${selected.length} channels ready. Preview or save each channel, or download all.`, progress: (part + 1) / windows.length, stems: [...allStems], canCancel: part + 1 < windows.length, runId, parentId: options.parentId, rootRunId: options.rootRunId, model: ['uss', 'sam'].includes(options.mode) ? `${options.mode.toUpperCase()} · ${options.target}` : options.mode === 'guidesep' ? `GuideSep · ${options.target}` : options.mode === 'brush' ? `Brush · ${String(options.target).slice(0, 40)}` : options.mode === 'music' ? 'Music · 6 stems' : options.model || 'mrx' };
+        state = { phase: part + 1 === windows.length ? 'complete' : 'running', message: chunked ? `Audio section ${part + 1}/${windows.length} ready.` : `${selected.length} channels ready. Preview or save each channel, or download all.`, progress: (part + 1) / windows.length, stems: [...allStems], canCancel: part + 1 < windows.length, runId, parentId: options.parentId, rootRunId: options.rootRunId, model: options.mode === 'repair' ? 'Dialogue Repair' : ['uss', 'sam'].includes(options.mode) ? `${options.mode.toUpperCase()} · ${options.target}` : options.mode === 'guidesep' ? `GuideSep · ${options.target}` : options.mode === 'brush' ? `Brush · ${String(options.target).slice(0, 40)}` : options.mode === 'music' ? 'Music · 6 stems' : options.model || 'mrx' };
         }
       };
       void run().catch(error => { state = { ...state, phase: 'failed', message: error.message, canCancel: false }; }).finally(() => { active = false; activeJob = null; state.canCancel = false; });
@@ -575,6 +579,7 @@ export function createWebDesktop(env = {}) {
     samStatus: (_profile, variant = 'small-tv') => json(`/stemstudio/sam/status?variant=${encodeURIComponent(variant)}`, undefined, 'Stem Studio'),
     prepareSAM: (_profile, token, variant = 'small-tv') => post('/stemstudio/sam/prepare', { token, variant }, 'Stem Studio'),
     cancelSAM: async () => { await post('/stemstudio/sam/cancel', {}, 'Stem Studio'); },
+    repairModels: (_profile, request) => post('/stemstudio/repair', request, 'Dialogue Repair (update the node pack and restart ComfyUI)'),
     guidesepStatus: () => json('/stemstudio/guidesep/status', undefined, 'Stem Studio'),
     prepareGuideSep: () => post('/stemstudio/guidesep/prepare', {}, 'Stem Studio'),
     cancelGuideSep: async () => { await post('/stemstudio/guidesep/cancel', {}, 'Stem Studio'); },

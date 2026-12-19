@@ -8,6 +8,9 @@
 
 | Work | Status | Owner | Scope | Next |
 |---|---|---|---|---|
+| W-20261219-03 | WAITING_USER | Codex | v0.13.41 builds, MCP tools and Dialogue Repair shortcut. | Check a local end-to-end job after updating ComfyUI. |
+| W-20261219-02 | WAITING_USER | Codex | Dialogue Repair, per-mode downloads and A/B listening. | Verify interaction and H3 after restarting ComfyUI. |
+| W-20261219-01 | WAITING_USER | Codex | Joined long video-guided MMAudio Brush regions with bounded windows and adaptive fades. | Check one long Brush take in the UI after a ComfyUI restart. |
 | W-20261104-01 | WAITING_USER | Codex | Unified NodePack model setup, missing-model gating and alternate source retry; updated installed custom node in place. | User restarts ComfyUI and checks setup selection, Hugging Face token entry, downloads, and BandIt/MRX buttons. |
 | W-20261103-14 | WAITING_USER | Codex | Reinstalled current NodePack 0.13.40 in ComfyUI with active model folders emptied; preserved old installation, weights and session records in place or backups. | User starts ComfyUI and checks model download and readiness in NodePack; desktop setup follows after feedback. |
 | W-20261103-13 | WAITING_USER | Codex | Mirrored quick Arrange/normal view transition, rebuilt bundled app and published current NodePack source. | User checks view transitions and latest controls after updating the installed NodePack. |
@@ -38,6 +41,30 @@
 1. User restarts ComfyUI and checks the unified NodePack model setup, selected downloads and model buttons. Handle desktop setup after that feedback.
 
 ## CHRONOLOGICAL LOG
+
+### W-20261219-03: Local MCP and Dialogue Repair discovery
+
+Codex / GPT-6, OpenAI, Codex desktop, 2026-12-19T03:42:42+03:00
+
+- Prepared v0.13.41 with 13 local MCP tools in comfy_nodes/StemStudio/stem_studio_mcp.py, client examples in docs/MCP.md and a Dialogue Repair entry with a New badge in src/main.tsx and src/dialogue-repair.css. Includes the preceding repair and long Brush work.
+- Offline build and 167 JavaScript, 76 Python and 6 MCP tests passed. test/mcp_offline.py uses a real stdio client and a mock ComfyUI transport. Rebuilt the browser entry point and hashed assets under comfy_nodes/StemStudio/app. Version metadata agrees with pyproject.toml.
+- Next: confirm a local repair, collection and video export from an MCP client, then compare both takes in the UI. No live UI, GPU job or third-party client was exercised for this release.
+
+### W-20261219-02: Dialogue Repair
+
+Codex / GPT-6, OpenAI, Codex desktop, 2026-12-19T03:06:33+03:00
+
+- Added source and channel repair, per-mode downloads, original and repaired takes, and A/B switching in src/DialogueRepair.tsx, src/dialogue-repair.mjs, src/main.tsx and src/StemTimeline.tsx. Backend files include comfy_nodes/StemStudio/dialogue_repair.py, repair_models.py and repair_worker.py. See docs/MODELS.md.
+- Source build and 167 JS and 76 Python tests passed, including test/dialogue-repair.test.mjs and test/dialogue_repair_test.py. Offline checks with local weights covered Restore on 30.19 s of audio and Preserve on a 4 s selection. The NodePack web build was copied to the local custom node. No packaging or push.
+- Next: restart ComfyUI, check downloads and A/B playback in both interfaces and test the experimental H3 graph with a short line. No live UI or integrated H3 run yet.
+
+### W-20261219-01: Long MMAudio video selections
+
+Codex / GPT-6, OpenAI, Codex desktop, 2026-12-19T02:08:37+03:00
+
+- Routed video-guided Brush regions over 12 s to a sequential sampler in comfy_nodes/StemStudio/long_mmaudio.py, registered in comfy_nodes/StemStudio/__init__.py. Kept short and text-only behavior. A single restored result goes to the timeline. No package or publication.
+- NodePack source build and 162 JS tests passed. The installed local copy received the rebuilt entry point and JS. Three numerical tests in test/long_mmaudio_test.py passed. The shared sampler ran locally with the installed weights on a 30.187 s clip. Five windows made one 1,331,232-sample output at 44.1 kHz. UI playback and subjective continuity have not been checked.
+- Next: after restarting ComfyUI, check a long selection in Brush with video guidance, its start offset, and the joins by ear.
 
 ### W-20261104-01: Unified NodePack model setup
 

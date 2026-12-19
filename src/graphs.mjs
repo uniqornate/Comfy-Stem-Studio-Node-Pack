@@ -1,3 +1,4 @@
+import { repairGraph } from './dialogue-repair.mjs';
 // Browser-safe ComfyUI API-format graph builders shared by the Electron main process and node pack mode.
 // This module must not import Node built-ins or Electron.
 import { normalizeGuidance } from './sam-guidance.mjs';
@@ -7,6 +8,7 @@ import { musicGraph } from './shared/music.mjs';
 
 export const CHANNELS = [{ key: 'dialogue', label: 'Dialogue', node: '10' }, { key: 'music', label: 'Music', node: '11' }, { key: 'effects', label: 'Effects', node: '12' }];
 function baseWorkflow(options = {}) {
+  if (options.mode === 'repair') return repairGraph(options);
   if (options.mode === 'brush') return brushGraph(options);
   if (options.mode === 'music') return musicGraph();
   if (options.mode === 'uss' && options.target === 'All') return {
