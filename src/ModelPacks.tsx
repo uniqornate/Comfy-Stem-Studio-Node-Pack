@@ -2,13 +2,15 @@ import { useEffect, useRef, useState } from 'react';
 import { Check, Download, LoaderCircle } from 'lucide-react';
 import type { ModelPackState, Profile } from './types';
 
-type Extra = 'sam-small' | 'sam-large' | 'guidesep' | 'music6' | 'brush-small' | 'brush-medium' | 'mmaudio';
+type Extra = 'sam-small' | 'sam-large' | 'guidesep' | 'music6' | 'deformer_m' | 'deformer_s' | 'brush-small' | 'brush-medium' | 'mmaudio';
 type Status = { ready?: boolean; phase?: string; message?: string; detail?: string; percent?: number };
 const extraModels: { id: Extra; name: string; note: string; size: string; license: string; url: string }[] = [
   { id: 'sam-small', name: 'SAM Audio Small TV', note: 'Targeted extraction · gated access', size: '~5 GB', license: 'SAM Audio license', url: 'https://github.com/facebookresearch/sam-audio/blob/main/LICENSE' },
   { id: 'sam-large', name: 'SAM Audio Large TV', note: 'Higher capacity · gated access', size: '~14 GB', license: 'SAM Audio license', url: 'https://github.com/facebookresearch/sam-audio/blob/main/LICENSE' },
   { id: 'guidesep', name: 'GuideSep', note: 'Reference-guided extraction', size: '~1 GB', license: 'MIT', url: 'https://huggingface.co/YutongCooper/GuideSep-v1' },
   { id: 'music6', name: 'HTDemucs 6-Stem', note: 'Six music channels', size: '55 MB', license: 'Model page', url: 'https://github.com/facebookresearch/demucs' },
+  { id: 'deformer_m', name: 'DeFormer-M', note: '12 stereo music channels', size: '610 MB', license: 'CC BY-NC 4.0', url: 'https://huggingface.co/facebook/DeFormer' },
+  { id: 'deformer_s', name: 'DeFormer-S', note: '12 stereo music channels', size: '184 MB', license: 'CC BY-NC 4.0', url: 'https://huggingface.co/facebook/DeFormer' },
   { id: 'brush-small', name: 'Stable Audio 3 Small', note: 'Sound generation brush', size: '~3.5 GB', license: 'Model page and license', url: 'https://huggingface.co/Comfy-Org/stable-audio-3' },
   { id: 'brush-medium', name: 'Stable Audio 3 Medium', note: 'Longer sound generation brush', size: '~10.4 GB', license: 'Model page and license', url: 'https://huggingface.co/Comfy-Org/stable-audio-3' },
   { id: 'mmaudio', name: 'MMAudio', note: 'Video-guided generation · installs a custom node and Python dependencies', size: '~5.6 GB', license: 'CC BY-NC 4.0 weights', url: 'https://github.com/hkchengrex/MMAudio' },
@@ -42,7 +44,7 @@ export function ModelPacks({ profile, onChange, onState, onBusyChange }: { profi
   async function readExtra(id: Extra): Promise<Status> {
     const api = window.desktop!;
     const value = id === 'sam-small' || id === 'sam-large' ? await api.samStatus(profile, id === 'sam-small' ? 'small-tv' : 'large-tv')
-      : id === 'guidesep' ? await api.guidesepStatus(profile) : id === 'music6' ? await api.musicStatus(profile)
+      : id === 'guidesep' ? await api.guidesepStatus(profile) : id === 'music6' || id === 'deformer_m' || id === 'deformer_s' ? await api.musicStatus(profile, id)
       : id === 'mmaudio' ? await api.mmaudioStatus(profile) : await api.brushStatus(profile, id === 'brush-small' ? 'small' : 'medium');
     if (mounted.current) setExtras(previous => ({ ...previous, [id]: value }));
     return value;
@@ -80,7 +82,7 @@ export function ModelPacks({ profile, onChange, onState, onBusyChange }: { profi
     active.current = id;
     if (id.startsWith('sam-')) await api.prepareSAM(profile, secret, id === 'sam-large' ? 'large-tv' : 'small-tv');
     else if (id === 'guidesep') await api.prepareGuideSep(profile);
-    else if (id === 'music6') await api.prepareMusic(profile);
+    else if (id === 'music6' || id === 'deformer_m' || id === 'deformer_s') await api.prepareMusic(profile, id);
     else if (id === 'mmaudio') await api.prepareMMAudio(profile);
     else await api.prepareBrush(profile, id === 'brush-small' ? 'small' : 'medium');
     await untilDone(() => readExtra(id), extraModels.find(item => item.id === id)!.name);
@@ -118,7 +120,7 @@ export function ModelPacks({ profile, onChange, onState, onBusyChange }: { profi
     for (const item of extraModels) if (active.current === item.id || working(extras[item.id]?.phase)) {
       if (item.id.startsWith('sam-')) await api.cancelSAM();
       else if (item.id === 'guidesep') await api.cancelGuideSep();
-      else if (item.id === 'music6') await api.cancelMusic();
+      else if (item.id === 'music6' || item.id === 'deformer_m' || item.id === 'deformer_s') await api.cancelMusic(item.id);
       else if (item.id === 'mmaudio') await api.cancelMMAudio();
       else await api.cancelBrush(item.id === 'brush-small' ? 'small' : 'medium');
     }

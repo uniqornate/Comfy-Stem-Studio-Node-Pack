@@ -460,3 +460,44 @@ test('the preview moves to a second window through the environment and stays in 
   assert.deepEqual(await desktop.previewStatus(), { open: true, external: false });
   let heard = 0; desktop.onPreviewClosed(() => heard++); closed(); assert.equal(heard, 1);
 });
+
+test('DeFormer-S collects all twelve outputs even without HTDemucs', async () => {
+  const server = fakeComfy(), inner = server.fetch;
+  server.fetch = async (url, init) => String(url).endsWith('/object_info/StemStudioDeFormer')
+    ? new Response(JSON.stringify({ StemStudioDeFormer: { input: { required: { model: [['deformer_s']] } } } }))
+    : inner(url, init);
+  const { desktop } = make(server);
+  const { opened, session } = await withSource(desktop);
+  await desktop.separateStems(await desktop.getProfile(), opened.url, { mode: 'music', musicModel: 'deformer_s' });
+  const done = await waitFor(desktop, ['complete', 'failed']);
+  assert.equal(done.phase, 'complete', done.message);
+  assert.equal(done.model, 'DeFormer-S · 12 stems');
+  assert.equal(done.stems.length, 12);
+  await desktop.saveProject({ projectId: session.info.id, runs: [done], view: { model: 'deformer', deformerChoice: 'deformer_s' } });
+  const restored = await make(server).desktop.getProject();
+  assert.equal(restored.view.deformerChoice, 'deformer_s');
+  assert.equal(restored.runs[0].stems.length, 12);
+  assert.equal(done.stems[4].label, 'Acoustic guitar');
+  assert.equal(done.stems[11].label, 'Strings');
+  assert.equal(server.state.prompts.at(-1)['2'].inputs.model, 'deformer_s');
+});
+
+test('a DeFormer batch retains the variant and writes twelve named files', async () => {
+  const server = fakeComfy(), inner = server.fetch, written = [];
+  server.fetch = async (url, init) => String(url).endsWith('/object_info/StemStudioDeFormer')
+    ? new Response(JSON.stringify({ StemStudioDeFormer: { input: { required: { model: [['deformer_m', 'deformer_s']] } } } }))
+    : inner(url, init);
+  const { desktop } = make(server, {
+    pickFiles: async () => [new File(['sample'], 'song.mp4')],
+    pickFolder: async () => ({ name: 'Output' }),
+    writeInFolder: async (_dir, _name, files) => written.push(...files.map(file => file.filename)),
+  });
+  const files = await desktop.chooseBatchFiles();
+  await desktop.chooseBatchFolder();
+  await desktop.startBatch(await desktop.getProfile(), files, { mode: 'music', musicModel: 'deformer_s' });
+  for (let i = 0; i < 200 && (await desktop.batchStatus()).phase === 'running'; i++) await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal((await desktop.batchStatus()).items[0].status, 'done');
+  assert.equal(server.state.prompts.at(-1)['2'].inputs.model, 'deformer_s');
+  assert.equal(written.length, 12);
+  assert.equal(written[11], 'Strings.flac');
+});

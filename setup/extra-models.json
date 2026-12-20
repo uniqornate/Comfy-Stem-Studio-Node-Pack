@@ -52,6 +52,30 @@
    }
   ]
  },
+ "deformer_m": {
+  "folder": "deformer",
+  "files": [
+   {
+    "path": "deformer_m.pt",
+    "name": "DeFormer-M",
+    "url": "https://huggingface.co/facebook/DeFormer/resolve/5e8783ca563f997dc697bc10c0241a1e42d63ee7/deformer_m.pt",
+    "size": 610106807,
+    "sha256": "71e7349625f591af13ecfb2a6dee3411f80609be7066bb278826ef0952d6f7ae"
+   }
+  ]
+ },
+ "deformer_s": {
+  "folder": "deformer",
+  "files": [
+   {
+    "path": "deformer_s.pt",
+    "name": "DeFormer-S",
+    "url": "https://huggingface.co/facebook/DeFormer/resolve/5e8783ca563f997dc697bc10c0241a1e42d63ee7/deformer_s.pt",
+    "size": 184163829,
+    "sha256": "b29e871046261030f0d8a589d7d5f6db57b5779897cd9c0c4ede0c9f18dd2718"
+   }
+  ]
+ },
  "mmaudio": {
   "folder": "mmaudio",
   "files": [

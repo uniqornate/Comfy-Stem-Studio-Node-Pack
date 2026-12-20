@@ -5,7 +5,7 @@ import { repairChannels } from './dialogue-repair.mjs';
 import { engineStatus, checkRequest } from './engine-status.mjs';
 import { stemWorkflow, editWorkflow, videoWorkflow, CHANNELS } from './graphs.mjs';
 import { resources } from './shared/resources.mjs';
-import { MUSIC_CHANNELS } from './shared/music.mjs';
+import { musicSpec } from './shared/music.mjs';
 
 export const SOURCE_EXTENSIONS = ['mp4', 'mov', 'm4v', 'webm', 'mkv', 'mp3', 'wav', 'flac', 'm4a', 'aac', 'ogg', 'opus'];
 const AUDIO_EXTENSIONS = ['mp3', 'wav', 'flac', 'm4a', 'aac', 'ogg', 'opus'];
@@ -217,7 +217,7 @@ export function createWebDesktop(env = {}) {
   function cleanView(value = {}) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error('Invalid project workspace.');
     const result = {};
-    for (const key of ['selectedRun', 'hiddenStemIds', 'model', 'activeOperation', 'target', 'detailMode', 'samVariant', 'lastGuidance', 'detailRequest', 'layoutZoom', 'workspaceShare', 'timelineExpanded', 'floatPosition', 'floatSize', 'exportMode', 'transport', 'timelines']) if (value[key] !== undefined) result[key] = value[key];
+    for (const key of ['selectedRun', 'hiddenStemIds', 'model', 'activeOperation', 'target', 'detailMode', 'samVariant', 'deformerChoice', 'lastGuidance', 'detailRequest', 'layoutZoom', 'workspaceShare', 'timelineExpanded', 'floatPosition', 'floatSize', 'exportMode', 'transport', 'timelines']) if (value[key] !== undefined) result[key] = value[key];
     if (result.hiddenStemIds !== undefined && (!Array.isArray(result.hiddenStemIds) || result.hiddenStemIds.length > 8192 || !result.hiddenStemIds.every(id => typeof id === 'string' && ID.test(id)))) throw Error('Invalid hidden channels.');
     if (JSON.stringify(result).length > 2 * 1024 * 1024) throw Error('Workspace settings are too large.');
     if (result.detailRequest) result.detailRequest = { stem: { id: result.detailRequest.stem.id }, start: result.detailRequest.start, end: result.detailRequest.end };
@@ -485,7 +485,7 @@ export function createWebDesktop(env = {}) {
         state.canCancel = true;
         if (result.cancelled) { state.phase = 'cancelled'; state.message = 'Separation cancelled.'; return; }
         const label = options.target;
-        const channels = options.mode === 'repair' ? repairChannels(options) : options.mode === 'music' ? MUSIC_CHANNELS : options.mode === 'brush' ? [{ key: slug(label), label: String(label).slice(0, 60), node: '10' }] : ['uss', 'sam', 'guidesep'].includes(options.mode) ? [{ key: slug(label), label, node: '10' }, { key: 'remainder', label: 'Remainder', node: '11' }] : CHANNELS;
+        const channels = options.mode === 'repair' ? repairChannels(options) : options.mode === 'music' ? musicSpec(options.musicModel).channels : options.mode === 'brush' ? [{ key: slug(label), label: String(label).slice(0, 60), node: '10' }] : ['uss', 'sam', 'guidesep'].includes(options.mode) ? [{ key: slug(label), label, node: '10' }, { key: 'remainder', label: 'Remainder', node: '11' }] : CHANNELS;
         let selected = channels.map(channel => ({ ...channel, file: historyFiles(result.entry, channel.node).find(file => file.type === 'output') }));
         if (options.mode === 'uss' && options.target === 'All') {
           const names = status.targets.filter(name => name !== 'All'); const seen = new Set();
@@ -511,7 +511,7 @@ export function createWebDesktop(env = {}) {
             ...(options.repair.section ? { start: options.repair.section.start, end: options.repair.section.end, channelKey: 'repair' } : {}) } : {}) });
         }
         allStems.push(...stems);
-        state = { phase: part + 1 === windows.length ? 'complete' : 'running', message: chunked ? `Audio section ${part + 1}/${windows.length} ready.` : `${selected.length} channels ready. Preview or save each channel, or download all.`, progress: (part + 1) / windows.length, stems: [...allStems], canCancel: part + 1 < windows.length, runId, parentId: options.parentId, rootRunId: options.rootRunId, model: options.mode === 'repair' ? 'Dialogue Repair' : ['uss', 'sam'].includes(options.mode) ? `${options.mode.toUpperCase()} · ${options.target}` : options.mode === 'guidesep' ? `GuideSep · ${options.target}` : options.mode === 'brush' ? `Brush · ${String(options.target).slice(0, 40)}` : options.mode === 'music' ? 'Music · 6 stems' : options.model || 'mrx' };
+        state = { phase: part + 1 === windows.length ? 'complete' : 'running', message: chunked ? `Audio section ${part + 1}/${windows.length} ready.` : `${selected.length} channels ready. Preview or save each channel, or download all.`, progress: (part + 1) / windows.length, stems: [...allStems], canCancel: part + 1 < windows.length, runId, parentId: options.parentId, rootRunId: options.rootRunId, model: options.mode === 'repair' ? 'Dialogue Repair' : ['uss', 'sam'].includes(options.mode) ? `${options.mode.toUpperCase()} · ${options.target}` : options.mode === 'guidesep' ? `GuideSep · ${options.target}` : options.mode === 'brush' ? `Brush · ${String(options.target).slice(0, 40)}` : options.mode === 'music' ? musicSpec(options.musicModel).label : options.model || 'mrx' };
         }
       };
       void run().catch(error => { state = { ...state, phase: 'failed', message: error.message, canCancel: false }; }).finally(() => { active = false; activeJob = null; state.canCancel = false; });
@@ -583,14 +583,14 @@ export function createWebDesktop(env = {}) {
     guidesepStatus: () => json('/stemstudio/guidesep/status', undefined, 'Stem Studio'),
     prepareGuideSep: () => post('/stemstudio/guidesep/prepare', {}, 'Stem Studio'),
     cancelGuideSep: async () => { await post('/stemstudio/guidesep/cancel', {}, 'Stem Studio'); },
-    // Sound models for the brush, the six-stem music model and MMAudio are downloaded by the node pack's Python routes into
+    // Sound models for the brush, music separators and MMAudio are downloaded by the node pack's Python routes into
     // this ComfyUI's models folders; the browser only starts, watches and cancels that work.
     brushStatus: (_profile, model = 'small') => json(`/stemstudio/brush/status?model=${encodeURIComponent(model)}`, undefined, 'Stem Studio'),
     prepareBrush: (_profile, model = 'small') => post('/stemstudio/brush/prepare', { model }, 'Stem Studio'),
     cancelBrush: async (model = 'small') => { await post('/stemstudio/brush/cancel', { model }, 'Stem Studio'); },
-    musicStatus: () => json('/stemstudio/music/status', undefined, 'Stem Studio'),
-    prepareMusic: () => post('/stemstudio/music/prepare', {}, 'Stem Studio'),
-    cancelMusic: async () => { await post('/stemstudio/music/cancel', {}, 'Stem Studio'); },
+    musicStatus: (_profile, model = 'music6') => json('/stemstudio/music/status?model=' + encodeURIComponent(model), undefined, 'Stem Studio'),
+    prepareMusic: (_profile, model = 'music6') => post('/stemstudio/music/prepare', { model }, 'Stem Studio'),
+    cancelMusic: async (model = 'music6') => { await post('/stemstudio/music/cancel', { model }, 'Stem Studio'); },
     mmaudioStatus: () => json('/stemstudio/mmaudio/status', undefined, 'Stem Studio'),
     prepareMMAudio: () => post('/stemstudio/mmaudio/prepare', {}, 'Stem Studio'),
     cancelMMAudio: async () => { await post('/stemstudio/mmaudio/cancel', {}, 'Stem Studio'); },
@@ -657,7 +657,7 @@ export function createWebDesktop(env = {}) {
             if (batchCancelled) { item.status = 'skipped'; continue; }
             batch.current = index; item.status = 'running';
             try {
-              const request_ = { mode: options.mode, ...(options.mode === 'stems' ? { model: options.model } : {}), ...(options.mode === 'uss' ? { target: options.target, threshold: 0.1, autoThreshold: !!options.autoThreshold } : {}), ...(options.mode === 'sam' ? { samModel: options.samModel, target: options.target } : {}) };
+              const request_ = { mode: options.mode, ...(options.mode === 'stems' ? { model: options.model } : options.mode === 'music' ? { musicModel: options.musicModel } : {}), ...(options.mode === 'uss' ? { target: options.target, threshold: 0.1, autoThreshold: !!options.autoThreshold } : {}), ...(options.mode === 'sam' ? { samModel: options.samModel, target: options.target } : {}) };
               await desktop.separateStems(profile, files[index].url, request_);
               let result; do { await sleep(800); result = state; } while (!TERMINAL.includes(result.phase));
               if (batchCancelled || result.phase === 'cancelled') { item.status = 'skipped'; continue; }

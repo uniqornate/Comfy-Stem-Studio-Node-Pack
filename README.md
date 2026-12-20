@@ -1,11 +1,12 @@
 # Stem Studio for ComfyUI (node pack)
 
-Separate a video's soundtrack into editable stems, pull single sounds out of it and paint new sounds into a timeline, with the Stem Studio workspace running **inside ComfyUI**. Everything runs on your own ComfyUI through its normal `/prompt` API: no partner nodes, no cloud APIs, no separate server. Open weights only. Code is MIT; model weights keep their own licenses (table below).
+Separate a video's soundtrack into editable stems, pull single sounds out of it and paint new sounds into a timeline, with the Stem Studio workspace running **inside ComfyUI**. Everything runs on your own ComfyUI through its normal `/prompt` API: no partner nodes, no cloud APIs, no separate server. Open weights only. Stem Studio code is MIT licensed. Third-party code and weights retain their own licenses (table below).
 
 There is also a Windows desktop app with the same workspace: [Comfy-Stem-Studio](https://github.com/uniqornate/Comfy-Stem-Studio). This repository is the ComfyUI-native version. Status: implemented and covered by mock tests, **not yet confirmed in a real ComfyUI frontend**; please report what you see.
 
 ## New in Stem Studio
 
+- **DeFormer · 12 music stems**. Open **Separator > 12-Stem** and choose **M** (610 MB) or **S** (184 MB). Download one checkpoint on demand and separate a song or the audio from a video. Both models support Single and Batch. [Setup, channel list and non-commercial license](docs/MODELS.md#deformer)
 - **Dialogue Repair** is under the source card in **Separator > Single**. Open it to add media or use **Repair dialogue** on a channel. Choose Restore, Preserve or experimental MiniMax H3, download missing files on demand, then switch between original and repaired takes. [Model details](docs/MODELS.md#dialogue-repair)
 - **Long video-guided Brush** joins overlapping MMAudio sections automatically into one take. Text-only MMAudio still supports up to 12 seconds.
 - **MCP** lets local agents separate stems, repair speech, extract sounds, add video-guided audio and export media. [Connect an MCP client](docs/MCP.md)
@@ -42,7 +43,7 @@ Requirements: a recent ComfyUI, Python 3.10+, an NVIDIA GPU recommended (SAM Aud
 
 | What | Where |
 |---|---|
-| Separator, USS, SFC, six-stem and brush model weights | `ComfyUI/models/audio_separation/<model>` |
+| Separator, USS, SFC, six-stem, DeFormer and brush model weights | `ComfyUI/models/audio_separation/<model>` |
 | MMAudio weights | `ComfyUI/models/mmaudio` |
 | MMAudio node pack (installed on request, pinned commit, every file hash-checked) | `ComfyUI/custom_nodes/ComfyUI-MMAudio` |
 | Your source files | `ComfyUI/input/StemStudio/` |
@@ -60,6 +61,7 @@ Preparation only starts from a button you press. Nothing is downloaded or instal
 | BandIt v2 multilingual | Separator | CC BY-SA 4.0 (code Apache 2.0) | Yes |
 | SFC-Locoformer Medium DnR | Optional separator | CC BY-NC-SA 4.0 | Non-commercial only |
 | HTDemucs 6-source | Six music stems | MIT (Meta) | Yes |
+| [Meta DeFormer-M and S](https://huggingface.co/facebook/DeFormer) | Twelve stereo music stems | CC BY-NC 4.0 (code and weights) | Non-commercial only |
 | USS at_soft + PANNs Cnn14 | Named sound extraction | Apache 2.0 / CC BY 4.0 | Yes |
 | SAM Audio (small/large tv) | Experimental extraction | SAM license, gated on Hugging Face | Gated access, review the license |
 | GuideSep v1 | Experimental reference-guided separation | MIT | Yes |

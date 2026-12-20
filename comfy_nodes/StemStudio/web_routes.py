@@ -82,7 +82,7 @@ def guard(request, write=False):
 
 def build_routes(paths, jobs=None):
     """Return a RouteTableDef-compatible list of (method, path, handler) so tests and ComfyUI share one definition."""
-    jobs = jobs or {name: prepare.Job() for name in ('models', 'sam', 'guidesep', 'brush-small', 'brush-medium', 'music', 'mmaudio')}
+    jobs = jobs or {name: prepare.Job() for name in ('models', 'sam', 'guidesep', 'brush-small', 'brush-medium', 'music', 'deformer_m', 'deformer_s', 'mmaudio')}
     entries = []
 
     def route(method, path):
@@ -227,7 +227,7 @@ def build_routes(paths, jobs=None):
         jobs['guidesep'].cancel()
         return web.json_response(jobs['guidesep'].snapshot())
 
-    # -- brush sound models (Stable Audio 3), six-stem music (HTDemucs) and MMAudio
+    # -- brush sound models (Stable Audio 3), music (HTDemucs and DeFormer) and MMAudio
     def extra():
         return prepare.load_extra(need_setup())
 
@@ -281,17 +281,26 @@ def build_routes(paths, jobs=None):
         jobs['brush-' + (data.get('model') if data.get('model') in ('small', 'medium') else 'small')].cancel()
         return web.json_response({'ok': True})
 
+    def music_key(data):
+        key = data.get('model', 'music6')
+        if key not in ('music6', 'deformer_m', 'deformer_s'):
+            raise ValueError('Unknown music separator.')
+        return 'music' if key == 'music6' else key
+
     @route('GET', '/stemstudio/music/status')
     async def music_status(request):
         denied = guard(request)
         if denied:
             return denied
         try:
-            spec = extra()['music']
+            key = music_key(request.query)
+            spec = extra()[key]
             ready = prepare.files_ready(spec['files'], paths.model_root / spec['folder'])
+        except ValueError as problem:
+            return error(str(problem))
         except Exception as problem:  # noqa: BLE001
             return error(str(problem), 500)
-        return web.json_response({**shown(jobs['music']), 'ready': ready})
+        return web.json_response({**shown(jobs[key]), 'ready': ready})
 
     @route('POST', '/stemstudio/music/prepare')
     async def music_prepare(request):
@@ -301,18 +310,23 @@ def build_routes(paths, jobs=None):
         if busy():
             return error('Another preparation is already running.', 409)
         try:
-            spec, root = extra()['music'], paths.model_root
-            jobs['music'].start(lambda: prepare.prepare_files(jobs['music'], spec['files'], root / spec['folder'], 'Music model ready. Check the engine again.'), 'music model')
+            key = music_key(await body(request) or {})
+            spec, root, job = extra()[key], paths.model_root, jobs[key]
+            job.start(lambda: prepare.prepare_files(job, spec['files'], root / spec['folder'], 'Music model ready. Check the engine again.'), 'music model')
         except Exception as problem:  # noqa: BLE001
             return error(str(problem))
-        return web.json_response(shown(jobs['music']))
+        return web.json_response(shown(job))
 
     @route('POST', '/stemstudio/music/cancel')
     async def music_cancel(request):
         denied = guard(request, True)
         if denied:
             return denied
-        jobs['music'].cancel()
+        try:
+            key = music_key(await body(request) or {})
+        except ValueError as problem:
+            return error(str(problem))
+        jobs[key].cancel()
         return web.json_response({'ok': True})
 
     @route('GET', '/stemstudio/mmaudio/status')

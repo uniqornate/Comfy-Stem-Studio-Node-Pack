@@ -2,7 +2,7 @@
 import { normalizeEndpoint } from './shared/connection.mjs';
 import { audioNodes } from './shared/node-capabilities.mjs';
 import { brushCapability } from './shared/brush.mjs';
-import { musicCapability } from './shared/music.mjs';
+import { musicCapability, checkMusic } from './shared/music.mjs';
 
 async function probeEngine(profile, fetchImpl = fetch) {
   try {
@@ -48,7 +48,7 @@ export function checkRequest(status, options, have = {}) {
       if (!status.brush || !listed) throw new Error(status.brush ? 'The sound model is not listed by ComfyUI yet. Download it from the brush dialog and restart ComfyUI.' : 'Brush needs the updated Stem Studio integration and a ComfyUI with Stable Audio 3 support. Update both and restart ComfyUI.');
     }
   }
-  if (options.mode === 'music' && (!status.music || !status.musicModel)) throw new Error(status.music ? 'The music model is not installed yet. Download it from the 6-stem dialog.' : 'Music stems need the updated Stem Studio integration. Update it and restart ComfyUI.');
+  if (options.mode === 'music') checkMusic(status, options.musicModel);
   if (options.samModel && !['small-tv','large-tv'].includes(options.samModel)) throw Error('Unsupported SAM model.');
   if (options.samModel === 'large-tv' && !status.samModels) throw Error('Update integration and restart idle ComfyUI to choose SAM Large.');
   if (options.edits && !status.editAudio) throw Error('Update integration and restart idle ComfyUI for edited-channel extraction.');

@@ -4,13 +4,13 @@ import { repairGraph } from './dialogue-repair.mjs';
 import { normalizeGuidance } from './sam-guidance.mjs';
 import { channelEdit } from './clip-edits.mjs';
 import { brushGraph } from './shared/brush.mjs';
-import { musicGraph } from './shared/music.mjs';
+import { musicGraph, musicSpec } from './shared/music.mjs';
 
 export const CHANNELS = [{ key: 'dialogue', label: 'Dialogue', node: '10' }, { key: 'music', label: 'Music', node: '11' }, { key: 'effects', label: 'Effects', node: '12' }];
 function baseWorkflow(options = {}) {
   if (options.mode === 'repair') return repairGraph(options);
   if (options.mode === 'brush') return brushGraph(options);
-  if (options.mode === 'music') return musicGraph();
+  if (options.mode === 'music') return musicGraph(options.musicModel);
   if (options.mode === 'uss' && options.target === 'All') return {
     '1': { class_type: 'LoadAudio', inputs: { audio: '' } },
     '2': { class_type: 'StemStudioExtractAll', inputs: { audio: ['1', 0], threshold: options.threshold ?? 0.1, ...(options.autoThreshold ? { auto_threshold: true } : {}) } },
@@ -67,7 +67,7 @@ export function stemWorkflow(options = {}) {
   graph['3'] = { class_type: 'StemStudioAudioRange', inputs: { audio: [options.edits ? '7' : '1', 0], start_seconds: start, end_seconds: end } };
   graph['2'].inputs.audio = ['3', 0];
   if (options.mode === 'uss' && options.target === 'All') Object.assign(graph['2'].inputs, { range_reference: [options.edits ? '7' : '1', 0], range_start: start, suppress_duplicates: true });
-  else for (const [save, restore, index] of ['uss', 'sam', 'guidesep'].includes(options.mode) ? [['10', '4', 0], ['11', '5', 1]] : CHANNELS.map((channel, position) => [channel.node, `r${channel.node}`, position])) {
+  else for (const [save, restore, index] of ['uss', 'sam', 'guidesep'].includes(options.mode) ? [['10', '4', 0], ['11', '5', 1]] : (options.mode === 'music' ? musicSpec(options.musicModel).channels : CHANNELS).map((channel, position) => [channel.node, `r${channel.node}`, position])) {
     graph[restore] = { class_type: 'StemStudioRestoreRange', inputs: { audio: ['2', index], reference: [options.edits ? '7' : '1', 0], start_seconds: start } };
     graph[save].inputs.audio = [restore, 0];
   }

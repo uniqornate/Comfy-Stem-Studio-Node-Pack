@@ -3,7 +3,7 @@
 import { writeFile, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { BRUSH_FOLDER, brushFiles } from '../src/shared/brush.mjs';
-import { MUSIC_FILES, MUSIC_FOLDER } from '../src/shared/music.mjs';
+import { MUSIC_SPECS } from '../src/shared/music.mjs';
 import { MMAUDIO_ARCHIVE, MMAUDIO_COMMIT, MMAUDIO_FILES, MMAUDIO_IMPORTS, MMAUDIO_NODE_FOLDER } from '../src/shared/mmaudio.mjs';
 
 const clean = files => files.map(({ path, name, url, size, sha256 }) => ({ path, name, url, size, sha256 }));
@@ -11,7 +11,9 @@ export async function extraModels() {
   const manifest = JSON.parse(await readFile(new URL('../setup/mmaudio-manifest.json', import.meta.url), 'utf8'));
   return {
     brush: { folder: BRUSH_FOLDER, models: { small: { files: clean(brushFiles('small')) }, medium: { files: clean(brushFiles('medium')) } } },
-    music: { folder: MUSIC_FOLDER, files: clean(MUSIC_FILES) },
+    ...Object.fromEntries(Object.entries(MUSIC_SPECS).map(([id, spec]) => [
+      id === 'music6' ? 'music' : id, { folder: spec.folder, files: clean(spec.files) },
+    ])),
     mmaudio: { folder: 'mmaudio', files: clean(MMAUDIO_FILES), imports: MMAUDIO_IMPORTS, node: { folder: MMAUDIO_NODE_FOLDER, archive: MMAUDIO_ARCHIVE, commit: MMAUDIO_COMMIT, files: manifest.files } },
   };
 }

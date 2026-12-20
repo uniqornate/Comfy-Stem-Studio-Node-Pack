@@ -442,7 +442,7 @@ def prepare_guidesep(job, setup_dir, model_dir, private_root, key=None, opener=N
 
 def load_extra(setup_dir):
     data = json.loads((Path(setup_dir) / 'extra-models.json').read_text(encoding='utf-8'))
-    groups = [data['music']['files'], data['mmaudio']['files'], *[model['files'] for model in data['brush']['models'].values()]]
+    groups = [data['music']['files'], data['deformer_m']['files'], data['deformer_s']['files'], data['mmaudio']['files'], *[model['files'] for model in data['brush']['models'].values()]]
     for files in groups:
         for entry in files:
             safe_relative(entry['path'])

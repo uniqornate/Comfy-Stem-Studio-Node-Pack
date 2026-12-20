@@ -162,6 +162,23 @@ class RouteTests(unittest.IsolatedAsyncioTestCase):
             mm = await (await self.client.get('/stemstudio/mmaudio/status')).json()
         self.assertEqual([mm['node'], mm['weights'], mm['deps'], mm['ready']], [False, False, False, False])
 
+    async def test_deformer_variant_routing(self):
+        route = '/stemstudio/music/'
+        self.assertEqual((await self.client.get(route + 'status?model=wrong')).status, 400)
+        self.assertEqual((await self.client.post(route + 'prepare', json={'model': '../abc'})).status, 400)
+        for key in ('deformer_m', 'deformer_s'):
+            job = self.jobs[key]
+            with patch.object(job, 'start', side_effect=lambda work, label: work()), patch.object(prepare, 'prepare_files') as download:
+                response = await self.client.post(route + 'prepare', json={'model': key})
+                self.assertEqual(response.status, 200)
+                actual, files, folder, _ = download.call_args.args
+                self.assertIs(actual, job)
+                self.assertEqual(folder.name, 'deformer')
+                self.assertEqual(files[0]['path'], key + '.pt')
+            await self.client.post(route + 'cancel', json={'model': key})
+            self.assertTrue(job.cancel_event.is_set())
+            self.assertFalse(self.jobs['music'].cancel_event.is_set())
+
     async def test_prepare_routes_reject_foreign_origins_unknown_models_and_parallel_work(self):
         response = await self.client.post('/stemstudio/music/prepare', json={}, headers={'Origin': 'http://evil.example'})
         self.assertEqual(response.status, 403)
